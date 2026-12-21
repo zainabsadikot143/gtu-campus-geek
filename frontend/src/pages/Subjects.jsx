@@ -1,3 +1,4 @@
+import { campusFetch } from "../lib/supabase"
 import { useState, useEffect } from "react"
 import { courses } from "../lib/courses"
 
@@ -41,7 +42,7 @@ function Subjects({ setScreen, selectedCourse, setSelectedCourse }) {
       semester: selectedSemester
     })
 
-    fetch(`${import.meta.env.VITE_API_URL}/api/subjects?${params}`)
+    campusFetch(`${import.meta.env.PROD ? "" : import.meta.env.VITE_API_URL}/api/subjects?${params}`)
       .then((response) => {
         if (!response.ok) throw new Error("Failed to load subjects")
         return response.json()
