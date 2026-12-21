@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { Plus, MessageSquare, History } from "lucide-react"
+import { Plus, MessageSquare, History, BookOpen, Sparkles, Copy, Check, LoaderCircle } from "lucide-react"
 import { supabase, campusFetch } from "../lib/supabase"
 
 const API_URL = import.meta.env.PROD ? "" : import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
@@ -16,6 +16,76 @@ async function getAccessToken() {
   } = await supabase.auth.getSession()
 
   return session?.access_token || null
+}
+
+// Safely format plain-text and common Markdown without rendering raw HTML.
+function InlineText({ text }) {
+  return text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g).map((part, i) =>
+    part.startsWith("**") && part.endsWith("**")
+      ? <strong key={i}>{part.slice(2, -2)}</strong>
+      : part.startsWith("`") && part.endsWith("`")
+        ? <code key={i} className="rounded bg-white/80 px-1 font-mono text-xs break-all">{part.slice(1, -1)}</code>
+        : part
+  )
+}
+
+function FormattedAnswer({ text }) {
+  const lines = String(text || "").split(/\r?\n/)
+  const blocks = []
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]
+    if (!line.trim()) continue
+    if (line.trim().startsWith("```")) {
+      const code = []
+      const lang = line.trim().slice(3)
+      while (++i < lines.length && !lines[i].trim().startsWith("```")) code.push(lines[i])
+      blocks.push(<div key={i} className="overflow-hidden rounded-md bg-ink text-paper"><div className="px-3 pt-2 text-xs opacity-70">{lang || "Code"}</div><pre className="overflow-x-auto whitespace-pre p-3 text-xs leading-relaxed">{code.join("\n")}</pre></div>)
+      continue
+    }
+    const heading = line.match(/^#{1,6}\s+(.+)$/)
+    if (heading) {
+      blocks.push(<h3 key={i} className="font-semibold text-ink"><InlineText text={heading[1]} /></h3>)
+      continue
+    }
+    const listItem = line.match(/^\s*(?:([-*•])|(\d+)\.)\s+(.+)$/)
+    if (listItem) {
+      blocks.push(<div key={i} className="flex gap-2"><span aria-hidden="true" className="font-semibold text-teal shrink-0">{listItem[2] ? listItem[2] + "." : "•"}</span><span className="min-w-0"><InlineText text={listItem[3]} /></span></div>)
+      continue
+    }
+    blocks.push(<p key={i} className="whitespace-pre-wrap"><InlineText text={line} /></p>)
+  }
+  return <div className="space-y-2.5 text-sm leading-relaxed break-words">{blocks}</div>
+}
+
+function AnswerDetails({ message }) {
+  const [copyStatus, setCopyStatus] = useState("Copy")
+  const sources = (message.sources || []).filter(Boolean)
+  const labels = sources.filter(s => s.startsWith("Gemini ·") || s.startsWith("Syllabus mode ·"))
+  const references = [...new Set(sources.filter(s => !labels.includes(s)))]
+  const copyAnswer = async () => {
+    try {
+      await navigator.clipboard.writeText(message.text + (sources.length ? "\n\nSources: " + sources.join(", ") : ""))
+      setCopyStatus("Copied")
+    } catch {
+      setCopyStatus("Copy unavailable")
+    }
+  }
+  return (
+    <div className="mt-3 space-y-2 border-t border-line pt-3">
+      {references.length > 0 && (
+        <div className="rounded-md border border-line bg-white p-3">
+          <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-ink"><BookOpen className="w-3.5 h-3.5 text-teal" /> GTU syllabus references</p>
+          <ul className="space-y-2">
+            {references.map(source => <li key={source} className="text-xs leading-relaxed text-slate break-words">{source}</li>)}
+          </ul>
+        </div>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        {[...new Set(labels)].map(label => <span key={label} className="inline-flex items-center gap-1 rounded-full border border-teal/30 bg-white px-2 py-1 text-xs text-teal">{label.startsWith("Gemini") && <Sparkles className="w-3 h-3" />}{label}</span>)}
+        <button type="button" onClick={copyAnswer} className="ml-auto inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs text-slate hover:text-ink hover:bg-white focus-visible:outline-2 focus-visible:outline-teal" aria-label={copyStatus === "Copied" ? "Answer copied" : "Copy answer"}>{copyStatus === "Copied" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}{copyStatus}</button>
+      </div>
+    </div>
+  )
 }
 
 function AIAssistant({ setScreen }) {
@@ -52,9 +122,6 @@ function AIAssistant({ setScreen }) {
   // Fetch the list of this user's past chats (for the history panel)
   const loadConversations = async () => {
     try {
-      const { data: sessionData } = await supabase.auth.getSession()
-      console.log("LOGGED-IN USER ID:", sessionData.session?.user?.id)
-      
       const token = await getAccessToken()
       if (!token) return
 
@@ -62,7 +129,6 @@ function AIAssistant({ setScreen }) {
         headers: { Authorization: `Bearer ${token}` }
       })
       const data = await response.json()
-      console.log("CONVERSATIONS API:", data)
 
       if (data.success) {
         setConversations(data.conversations)
@@ -140,7 +206,7 @@ function AIAssistant({ setScreen }) {
 
   // "+ New chat": clear the screen and forget the current conversation
   const startNewChat = () => {
-    if (isLoading) return
+    if (isLoading || chatLoading) return
     rememberActiveConversation(null)
     setMessages([WELCOME_MESSAGE])
     setQuestion("")
@@ -241,7 +307,7 @@ if (!response.ok) {
   )
 
   return (
-    <main className="max-w-5xl mx-auto px-6 py-10">
+    <main className="max-w-6xl mx-auto px-3 sm:px-6 py-5 sm:py-8">
 
       <div className="flex items-center justify-between mb-6">
         <button
@@ -261,16 +327,16 @@ if (!response.ok) {
         </button>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-[260px_1fr] gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)] gap-4 sm:gap-6">
 
         {/* History panel */}
         <aside
-          className={`${sidebarOpen ? "flex" : "hidden"} md:flex flex-col bg-white border border-line rounded-lg overflow-hidden md:h-[640px]`}
+          className={`${sidebarOpen ? "flex" : "hidden"} md:flex flex-col bg-white border border-line rounded-lg overflow-hidden md:h-[min(740px,calc(100dvh-170px))] md:min-h-[500px]`}
         >
           <div className="p-4 border-b border-line">
             <button
               onClick={startNewChat}
-              disabled={isLoading}
+              disabled={isLoading || chatLoading}
               className="w-full inline-flex items-center justify-center gap-2 bg-ink text-paper px-4 py-2.5 rounded-md font-medium hover:bg-ink/90 disabled:opacity-50"
             >
               <Plus className="w-4 h-4" />
@@ -301,7 +367,7 @@ if (!response.ok) {
                 <button
                   key={conversation.conversation_id}
                   onClick={() => openConversation(conversation.conversation_id)}
-                  disabled={isLoading}
+                  disabled={isLoading || chatLoading}
                   className={
                     isActive
                       ? "w-full flex items-center gap-2 text-left px-3 py-2.5 rounded-md bg-paper border-l-2 border-teal text-ink text-sm"
@@ -317,9 +383,9 @@ if (!response.ok) {
         </aside>
 
         {/* Chat window */}
-        <section className="bg-white border border-line rounded-lg overflow-hidden flex flex-col h-[640px]">
+        <section className="bg-white border border-line rounded-lg overflow-hidden flex min-w-0 flex-col h-[min(740px,calc(100dvh-150px))] min-h-[500px]">
 
-          <div className="px-6 py-5 border-b border-line">
+          <div className="px-4 sm:px-6 py-4 border-b border-line">
             <h2 className="font-display text-2xl text-ink">
               AI Academic Assistant
             </h2>
@@ -331,7 +397,7 @@ if (!response.ok) {
           {/* Messages */}
           <div
             ref={chatContainerRef}
-            className="flex-1 px-6 py-6 space-y-5 overflow-y-auto"
+            className="flex-1 min-h-0 px-4 sm:px-6 py-5 space-y-5 overflow-y-auto" role="log" aria-label="Chat messages" aria-live="polite"
           >
             {chatLoading && (
               <p className="text-sm text-slate">Loading chat…</p>
@@ -350,23 +416,19 @@ if (!response.ok) {
                   <div
                     className={
                       message.type === "user"
-                        ? "max-w-[80%] bg-ink text-paper px-4 py-3 rounded-lg rounded-br-sm"
-                        : "max-w-[80%] bg-paper border-l-2 border-teal px-4 py-3 rounded-r-lg whitespace-pre-wrap"
+                        ? "max-w-[90%] sm:max-w-[80%] min-w-0 break-words bg-ink text-paper px-4 py-3 rounded-lg rounded-br-sm"
+                        : "w-full sm:max-w-[94%] min-w-0 bg-paper border-l-2 border-teal px-4 py-3 rounded-r-lg"
                     }
                   >
-                    <p
-                      className={
-                        message.type === "user" ? "text-paper" : "text-ink"
-                      }
-                    >
-                      {message.text}
-                    </p>
-
-                    {message.sources && message.sources.length > 0 && (
-                      <p className="mt-2 text-xs font-mono text-teal">
-                        {message.sources.join(", ")}
-                      </p>
+                    {message.type === "user" ? (
+                      <p className="whitespace-pre-wrap text-sm text-paper">{message.text}</p>
+                    ) : (
+                      <>
+                        <FormattedAnswer text={message.text} />
+                        {message !== WELCOME_MESSAGE && <AnswerDetails key={message.text} message={message} />}
+                      </>
                     )}
+
                   </div>
                 </div>
               ))}
@@ -374,7 +436,7 @@ if (!response.ok) {
             {isLoading && (
               <div className="flex justify-start">
                 <div className="bg-paper border-l-2 border-line px-4 py-3 rounded-r-lg">
-                  <p className="text-slate text-sm">Thinking…</p>
+                  <p role="status" className="flex items-center gap-2 text-slate text-sm"><LoaderCircle className="w-4 h-4 animate-spin text-teal" />{allowGemini ? "Searching syllabus and preparing an AI answer…" : "Searching the GTU syllabus…"}</p>
                 </div>
               </div>
             )}
@@ -382,10 +444,10 @@ if (!response.ok) {
 
           {/* Suggested questions: only on an empty new chat */}
           {messages.length <= 1 && !chatLoading && (
-            <div className="px-6 flex flex-wrap gap-2 pb-4">
+            <div className="px-4 sm:px-6 flex flex-wrap gap-2 pb-3">
               {[
                 "What can you do?",
-                "Explain loops in Python Programming.",
+                "Explain virtualization in Cloud Computing.",
                 "Explain Design Thinking in AI Product Design."
               ].map((suggestion, index) => (
                 <button
@@ -400,17 +462,16 @@ if (!response.ok) {
           )}
 
           {hasAI && (
-            <div className="px-6 pb-3 text-xs text-slate leading-relaxed">
-              <label className="inline-flex items-center gap-2 font-semibold text-ink cursor-pointer">
-                <input type="checkbox" checked={allowGemini} disabled={isLoading}
-                  onChange={e=>setAllowGemini(e.target.checked)} className="accent-teal" />
-                Ask Gemini
-              </label>
-              <span className="ml-2">Share only this question and matching syllabus text with Google Gemini. Avoid personal details. Leave unchecked for syllabus search.</span>
+            <div className="mx-4 sm:mx-6 mb-3 rounded-lg border border-line bg-paper p-2.5 text-xs text-slate">
+              <div className="grid grid-cols-2 gap-1 rounded-md bg-white p-1 ring-1 ring-line" role="group" aria-label="Answer mode">
+                <button type="button" aria-pressed={!allowGemini} disabled={isLoading || chatLoading} onClick={() => setAllowGemini(false)} className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-2 font-medium focus-visible:outline-2 focus-visible:outline-teal ${!allowGemini ? "bg-ink text-paper" : "text-slate hover:text-ink"}`}><BookOpen className="w-3.5 h-3.5" /> Syllabus search</button>
+                <button type="button" aria-pressed={allowGemini} disabled={isLoading || chatLoading} onClick={() => setAllowGemini(true)} className={`flex items-center justify-center gap-1.5 rounded-md px-2 py-2 font-medium focus-visible:outline-2 focus-visible:outline-teal ${allowGemini ? "bg-ink text-paper" : "text-slate hover:text-ink"}`}><Sparkles className="w-3.5 h-3.5" /> Ask Gemini</button>
+              </div>
+              <p className="mt-2 leading-relaxed">{allowGemini ? "Your current question and matching syllabus text will be sent to Google Gemini. Avoid personal details." : "Search GTU syllabus content. Select Ask Gemini to send your question and matching syllabus text to Google for an AI explanation."}</p>
             </div>
           )}
           {/* Input */}
-          <div className="px-6 pb-6 flex gap-2">
+          <div className="px-4 sm:px-6 pb-4 sm:pb-5 flex gap-2">
             <input
               type="text"
               value={question}
@@ -421,13 +482,14 @@ if (!response.ok) {
                 }
               }}
               placeholder="Ask a GTU syllabus question…"
-              className="flex-1 border border-line rounded-md px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal/40 focus:border-teal"
+              aria-label="Ask a GTU syllabus question"
+              className="flex-1 min-w-0 border border-line rounded-md px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal/40 focus:border-teal"
             />
 
             <button
               onClick={askQuestion}
-              disabled={isLoading || chatLoading}
-              className="bg-ink text-paper px-6 py-2.5 rounded-md font-medium hover:bg-ink/90 disabled:opacity-50"
+              disabled={isLoading || chatLoading || !question.trim()}
+              className="bg-ink text-paper px-4 sm:px-6 py-2.5 rounded-md font-medium hover:bg-ink/90 disabled:opacity-50"
             >
               {isLoading ? "..." : "Ask"}
             </button>
