@@ -19,6 +19,7 @@ async function getAccessToken() {
 }
 
 function AIAssistant({ setScreen }) {
+  const [allowGemini, setAllowGemini] = useState(false)
   const [question, setQuestion] = useState("")
   const [messages, setMessages] = useState([WELCOME_MESSAGE])
   const [conversations, setConversations] = useState([])
@@ -166,6 +167,7 @@ function AIAssistant({ setScreen }) {
         },
         body: JSON.stringify({
           question: userQuestion,
+          allowGemini,
           // null on a brand-new chat; the backend creates the ID and sends it back
           conversation_id: activeConversationId
         })
@@ -393,6 +395,16 @@ if (!response.ok) {
             </div>
           )}
 
+          {import.meta.env.PROD && (
+            <div className="px-6 pb-3 text-xs text-slate leading-relaxed">
+              <label className="inline-flex items-center gap-2 font-semibold text-ink cursor-pointer">
+                <input type="checkbox" checked={allowGemini} disabled={isLoading}
+                  onChange={e=>setAllowGemini(e.target.checked)} className="accent-teal" />
+                Ask Gemini
+              </label>
+              <span className="ml-2">Share only this question and matching syllabus text with Google via Vercel AI Gateway. Avoid personal details. Leave unchecked for syllabus search.</span>
+            </div>
+          )}
           {/* Input */}
           <div className="px-6 pb-6 flex gap-2">
             <input
