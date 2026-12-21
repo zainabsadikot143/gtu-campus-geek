@@ -7,7 +7,7 @@ const ACTIVE_CHAT_KEY = "gtu_active_conversation"
 
 const WELCOME_MESSAGE = {
   type: "assistant",
-  text: "Hi! I'm GTU Campus Geek. Ask me anything from your GTU syllabus."
+  text: "Hi! I'm GTU Campus Geek. Ask about a GTU syllabus topic. Include the subject name for a better match."
 }
 
 async function getAccessToken() {
@@ -19,6 +19,10 @@ async function getAccessToken() {
 }
 
 function AIAssistant({ setScreen }) {
+  const [hasAI, setHasAI] = useState(false)
+  useEffect(() => {
+    if (import.meta.env.PROD) campusFetch("/api/features").then(r=>r.json()).then(data=>setHasAI(data.gemini===true)).catch(()=>{})
+  }, [])
   const [allowGemini, setAllowGemini] = useState(false)
   const [question, setQuestion] = useState("")
   const [messages, setMessages] = useState([WELCOME_MESSAGE])
@@ -395,14 +399,14 @@ if (!response.ok) {
             </div>
           )}
 
-          {import.meta.env.PROD && (
+          {hasAI && (
             <div className="px-6 pb-3 text-xs text-slate leading-relaxed">
               <label className="inline-flex items-center gap-2 font-semibold text-ink cursor-pointer">
                 <input type="checkbox" checked={allowGemini} disabled={isLoading}
                   onChange={e=>setAllowGemini(e.target.checked)} className="accent-teal" />
                 Ask Gemini
               </label>
-              <span className="ml-2">Share only this question and matching syllabus text with Google via Vercel AI Gateway. Avoid personal details. Leave unchecked for syllabus search.</span>
+              <span className="ml-2">Share only this question and matching syllabus text with Google Gemini. Avoid personal details. Leave unchecked for syllabus search.</span>
             </div>
           )}
           {/* Input */}
@@ -416,7 +420,7 @@ if (!response.ok) {
                   askQuestion()
                 }
               }}
-              placeholder="Ask an academic question…"
+              placeholder="Ask a GTU syllabus question…"
               className="flex-1 border border-line rounded-md px-4 py-2.5 focus:outline-none focus:ring-2 focus:ring-teal/40 focus:border-teal"
             />
 
