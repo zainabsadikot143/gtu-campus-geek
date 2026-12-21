@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react"
 import { Plus, MessageSquare, History } from "lucide-react"
-import { supabase } from "../lib/supabase"
+import { supabase, campusFetch } from "../lib/supabase"
 
-const API_URL = import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
+const API_URL = import.meta.env.PROD ? "" : import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
 const ACTIVE_CHAT_KEY = "gtu_active_conversation"
 
 const WELCOME_MESSAGE = {
@@ -53,7 +53,7 @@ function AIAssistant({ setScreen }) {
       const token = await getAccessToken()
       if (!token) return
 
-      const response = await fetch(`${API_URL}/api/conversations`, {
+      const response = await campusFetch(`${API_URL}/api/conversations`, {
         headers: { Authorization: `Bearer ${token}` }
       })
       const data = await response.json()
@@ -80,7 +80,7 @@ function AIAssistant({ setScreen }) {
       const token = await getAccessToken()
       if (!token) throw new Error("You are not logged in.")
 
-      const response = await fetch(
+      const response = await campusFetch(
         `${API_URL}/api/conversations/${conversationId}`,
         { headers: { Authorization: `Bearer ${token}` } }
       )
@@ -158,7 +158,7 @@ function AIAssistant({ setScreen }) {
       const token = await getAccessToken()
       if (!token) throw new Error("You are not logged in.")
 
-      const response = await fetch(`${API_URL}/api/ask`, {
+      const response = await campusFetch(`${API_URL}/api/ask`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
