@@ -1,24 +1,75 @@
+import itCourses from '../server/itCourses.js'
 import syllabus from '../server/semester5.js'
 import { randomUUID } from 'node:crypto'
 const base='https://hwemxbditkobdymbhtsh.supabase.co'
-const stop=new Set('the a an what how why for is are and of on to in at my me about semester explain list from with give syllabus it'.split(' '))
-const words=s=>[...new Set(s.toLowerCase().match(/[a-z0-9]+/g)||[])].filter(w=>!stop.has(w))
+const stop=new Set('the a an what how why for is are and of on to in at my me about semester explain list from with give syllabus it please tell describe define examples example'.split(' '))
+const words=s=>[...new Set(s.toLowerCase().match(/[a-z0-9]+/g)||[])].filter(w=>!stop.has(w)).map(w=>w.replace(/(loop|function|variable|array|tuple|stack|queue|hypervisor)s$/,'$1'))
+const courses=[...itCourses,...syllabus].map(([code,name,page,lines])=>({
+  code,name,page,lines:lines.filter(l=>!/(https?:|www\.|\.com\b|\.org\b|\.edu\b|@)/i.test(l))
+}))
 function search(q){
   const keys=words(q)
   const ranked=[]
-  for(const [code,name,page,lines] of syllabus){
+  const named=courses.filter(x=>q.toLowerCase().includes(x.name.toLowerCase())||keys.includes(x.code.toLowerCase())).sort((a,b)=>b.name.length-a.name.length)[0]
+  for(const {code,name,page,lines} of courses){
+    if(named&&named.code!==code)continue
     const title=words(name+' '+code)
     const boost=keys.filter(x=>title.includes(x)).length
+    const topic=keys.filter(x=>!title.includes(x))
     lines.forEach((line,i)=>{
-      const match=keys.filter(x=>words(line).includes(x)).length
-      if(match || boost>=2) ranked.push({score:match*5+boost,code,name,page,text:lines.slice(Math.max(0,i-1),i+6).join('\n')})
+      const tokens=words(line)
+      const match=keys.filter(x=>tokens.includes(x)).length
+      if(topic.length && !topic.some(x=>tokens.includes(x)))return
+      if(!match && !named)return
+      if(!named && match+boost<Math.min(2,keys.length))return
+      const score=match*5+boost*2+Number(/^\d\.\d/.test(line))+Number(page===2)
+      ranked.push({score,code,name,page,text:lines.slice(Math.max(0,i-1),i+4).join('\n')})
     })
   }
   const seen=new Set()
   return ranked.sort((a,b)=>b.score-a.score).filter(x=>{
     if(seen.has(x.code+x.page))return false
     seen.add(x.code+x.page);return true
-  }).slice(0,3)
+  }).slice(0,2)
+}
+function studyNote(q,prior){
+  const follow=/^(give |show |an? |another |please |simple |code |one |more )*(example|program|output|code|explain again|difference)/i.test(q.trim())&&words(q).length<=3
+  const text=follow && prior.length ? prior[0].question+' '+q : q
+  if(/\b(loops?|looping|repetition|for vs while)\b/i.test(text) && !/\b(java|javascript|php|c\+\+|c language|sql)\b/i.test(text)){
+    return [`Loops in Python
+A loop repeats a block of code. Indentation shows which statements belong to it.
+
+1. A for loop visits each item in a sequence.
+for i in range(1, 4):
+    print(i)
+
+Output: 1, 2, 3 on separate lines. The stop value 4 is excluded.
+
+2. A while loop repeats as long as its condition is true.
+i = 1
+while i <= 3:
+    print(i)
+    i += 1
+
+The same numbers are printed. Increasing i makes the condition false after the third pass.
+
+3. A nested loop runs one loop inside another. For example, use an outer loop for rows and an inner loop for columns.
+
+break exits the nearest loop. continue skips to its next iteration.`,['Python Programming · DI01016011 · Sem 1 · Unit 3 · §§3.3–3.4 · p. 2']]
+  }
+  if(/\bdesign thinking\b/i.test(text)){
+    return [`Design thinking in AI product design
+Design thinking starts by understanding users and testing possible solutions with them.
+
+Example — a GTU syllabus assistant
+1. Empathize: Ask students where they struggle to find topics.
+2. Define: Students need the correct subject, unit and page for a question.
+3. Ideate: Compare keyword search, semester filters and a chatbot.
+4. Prototype: Show a short answer with a syllabus reference.
+5. Test: Ask students to find Python loops. Check whether the answer points to the right unit, then improve the search.
+
+The GTU unit also covers empathy maps, user personas, problem statements and customer journey maps.`,['AI Product Design · DI05016021 · Sem 5 · Unit 2 · §§2.1–2.5 · p. 2']]
+  }
 }
 async function answer(q,prior,subjects){
   if(/who are you|what can you do|introduce yourself/i.test(q))return ['I am GTU Campus Geek. I can list diploma subjects, find syllabus topics and save your conversations. Try “List IT semester 5 subjects” or “Explain virtualization”.',[]]
@@ -26,8 +77,10 @@ async function answer(q,prior,subjects){
     const rows=await subjects('Information Technology','5')
     return ['IT • Semester 5\n'+rows.map(x=>'- '+x.subject_name+' ('+x.subject_code+')').join('\n'),['GTU subject catalogue']]
   }
+  const study=studyNote(q,prior)
+  if(study)return study
   let hits=search(q)
-  if(!hits.length && prior.length)hits=search(prior[0].question+' '+q)
+  if(!hits.length && prior.length && /^(what about|give an example|tell me more|elaborate|explain it)/i.test(q))hits=search(prior[0].question+' '+q)
   const labels=hits.map(x=>x.name+' · '+x.code+' · p. '+x.page)
   const notes=[
     [/\bvirtuali[sz]ation\b/i,'Virtualization lets one physical computer run multiple isolated virtual machines. A hypervisor allocates CPU time, memory and storage to each machine. For example, a college can run Linux and Windows labs on a single server.'],
@@ -38,8 +91,8 @@ async function answer(q,prior,subjects){
   const note=notes.find(([pattern])=>pattern.test(q))?.[1]
   const sections=[]
   if(note)sections.push('Study note\n'+note)
-  if(hits.length)sections.push('Syllabus search • IT Semester 5\n'+hits.slice(0,2).map((x,i)=>labels[i]+'\n'+x.text).join('\n\n'))
-  return [sections.join('\n\n')||'No matching IT Semester 5 topics found. Try a subject name or open Subjects for the complete PDF catalogue.',labels.slice(0,2)]
+  if(hits.length)sections.push('Syllabus search • Diploma IT\n'+hits.slice(0,2).map((x,i)=>labels[i]+'\n'+x.text).join('\n\n'))
+  return [sections.join('\n\n')||'No matching topic in the indexed IT syllabi. Try a subject name or open Subjects for the complete PDF catalogue.',labels.slice(0,2)]
 }
 export default async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store')
